@@ -43,9 +43,25 @@ pipeline {
 
         stage('Health Check') {
             steps {
-                echo 'Waiting for container to report healthy...'
-                bat "ping 127.0.0.1 -n 16 > nul"
-                bat "docker ps --filter \"name=%CONTAINER_NAME%\" --filter \"health=healthy\" | findstr %CONTAINER_NAME%"
+                echo 'Waiting for container to report healthy (polling for up to 60s)...'
+                bat '''
+                    setlocal enabledelayedexpansion
+                    set ATTEMPTS=0
+                    :checkloop
+                    set /a ATTEMPTS+=1
+                    for /f "tokens=*" %%i in ('docker inspect --format="{{.State.Health.Status}}" %CONTAINER_NAME%') do set HEALTH=%%i
+                    echo Attempt !ATTEMPTS!: container health = !HEALTH!
+                    if "!HEALTH!"=="healthy" (
+                        echo Container is healthy.
+                        exit /b 0
+                    )
+                    if !ATTEMPTS! GEQ 12 (
+                        echo Container did not become healthy in time.
+                        exit /b 1
+                    )
+                    ping 127.0.0.1 -n 6 > nul
+                    goto checkloop
+                '''
             }
         }
 
